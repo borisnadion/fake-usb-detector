@@ -286,7 +286,7 @@ def verify_nondestructive(disk_info):
         if first_failure_offset is not None:
             warn(f"First failure at offset {human_size(first_failure_offset)}")
             warn(f"Estimated real capacity: ~{human_size(first_failure_offset)}")
-            suggest_reformat(first_failure_offset)
+            suggest_reformat(first_failure_offset, clean_id)
     elif wrap_detected:
         error("SUSPICIOUS: Data wrap-around detected — this drive may be fake!")
         warn("Run with --destructive for a definitive test")
@@ -424,7 +424,7 @@ def verify_destructive(disk_info):
 
             ratio = real_capacity / total_size * 100
             warn(f"This drive is only {ratio:.1f}% of its claimed size")
-            suggest_reformat(real_capacity)
+            suggest_reformat(real_capacity, clean_id)
     finally:
         os.close(fd)
 
@@ -470,16 +470,19 @@ def recommend_fat_type(size_bytes):
         return "ExFAT", "ExFAT"
 
 
-def suggest_reformat(real_capacity):
-    """Print reformat suggestion."""
+def suggest_reformat(real_capacity, disk_id):
+    """Print reformat suggestion with correct size."""
     fat_type, fat_label = recommend_fat_type(real_capacity)
+    size_mb = int(real_capacity / (1024 * 1024))
+    size_spec = f"{size_mb}M"
     print()
     info(f"Recommended filesystem: {fat_type}")
+    info(f"Recommended volume size: {human_size(real_capacity)}")
     info("To reformat this drive at its real capacity, run:")
-    print(f"  sudo python3 {sys.argv[0]} --reformat /dev/diskN")
+    print(f"  sudo python3 {sys.argv[0]} --reformat /dev/{disk_id}")
     print()
     info(f"Or manually via Disk Utility / diskutil:")
-    print(f"  diskutil eraseDisk {fat_type} UNTITLED /dev/diskN")
+    print(f"  diskutil partitionDisk /dev/{disk_id} 2 MBR {fat_type} USB {size_spec} \"Free Space\" \"%noformat%\" R")
 
 
 def do_reformat(disk_info, size_override=None):
@@ -501,9 +504,13 @@ def do_reformat(disk_info, size_override=None):
         info("Aborted")
         return
 
-    info(f"Reformatting {clean_id} as {fat_type}...")
+    size_mb = int(total_size / (1024 * 1024))
+    size_spec = f"{size_mb}M"
+    info(f"Partitioning {clean_id} as {fat_type} ({human_size(total_size)})...")
     result = subprocess.run(
-        ["diskutil", "eraseDisk", fat_type, "USB", f"/dev/{clean_id}"],
+        ["diskutil", "partitionDisk", f"/dev/{clean_id}", "2", "MBR",
+         fat_type, "USB", size_spec,
+         "Free Space", "%noformat%", "R"],
         capture_output=True,
         text=True,
     )
